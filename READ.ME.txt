@@ -1,0 +1,107 @@
+macOS (likely relevant given your files)
+
+Where to hook it:
+
+Put your script in /usr/local/bin/ (or /opt/local/bin/) and run it as root via a LaunchDaemon in /Library/LaunchDaemons/.
+
+Avoid ~/Library/LaunchAgents (userland only) for security tasks.
+
+What it should enforce/monitor (read→alert or enforce):
+
+SSH/Screen Sharing/Remote Management state (off unless needed).
+
+New/modified LaunchDaemons/LaunchAgents, login items, kernel/system extensions.
+
+New admin users or sudoers changes.
+
+SSH authorized_keys changes, new listening ports, firewall state.
+
+Unapproved Configuration Profiles.
+
+Skeleton LaunchDaemon plist (root, runs at boot, keeps it alive):
+-----------------------------------------------------------------------------------------------------------------------
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.local.hardening</string>
+  <key>ProgramArguments</key>
+    <array><string>/usr/local/bin/hardening-monitor.sh</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/var/log/hardening-monitor.out</string>
+  <key>StandardErrorPath</key><string>/var/log/hardening-monitor.err</string>
+</dict>
+</plist>
+----------------------------------------------------------------------------------------
+Load with: sudo launchctl load -w /Library/LaunchDaemons/com.local.hardening.plist
+
+Extra macOS hardening (no scripting needed):
+
+Disable Remote Management, Screen Sharing, Remote Login (SSH) unless actively in use.
+
+Turn on the built-in firewall; block all incoming except signed apps you trust.
+
+Use a network filter (e.g., PF or a GUI firewall) to alert on new outbound connections.
+
+Full-disk encryption (FileVault), auto OS updates, non-admin daily account.
+
+Linux
+
+Where to hook it: a systemd service in /etc/systemd/system/ that runs your monitor as root.
+
+Minimal unit:
+---------------------------------------------------------------------------
+[Unit]
+Description=Hardening Monitor
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/hardening-monitor.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+------------------------------------------------------------------------------------------
+Enable with: sudo systemctl enable --now hardening-monitor
+
+Watch: new listening services (ss -lntup), changes under /etc/ssh/, /etc/sudoers*, /etc/systemd/system/, new cron/anacron jobs, iptables/nftables policy drift, new privileged users.
+
+Windows
+
+Where to hook it: a Task Scheduler task (“At startup”, run with highest privileges) that launches your PowerShell monitor.
+
+Watch: RDP state, new local admins, new services/drivers, new firewall rules, WinRM/Remote Assistance state, new auto-start points (Run/RunOnce, Services, WMI event consumers), new scheduled tasks, unusual outbound connections.
+
+Network & router (applies to all)
+
+Change router admin password, disable UPnP, update firmware, and close unused port forwards.
+
+Prefer WPA3/WPA2-AES, unique strong Wi-Fi passphrase.
+
+Put IoT on a guest/VLAN if possible.
+
+What the script actually does (keep it simple)
+
+Snapshot → compare → alert. For example, on macOS:
+
+Record hashes / file lists of /Library/LaunchDaemons, /Library/LaunchAgents, /System/Library/LaunchDaemons, /etc/ssh/, /etc/sudoers*.
+
+On change, log and notify (e.g., write to /var/log/… and optionally send a local notification or email).
+
+Periodically confirm services: systemsetup -getremotelogin, launchctl print system | grep -i remote, pfctl -sr, etc.
+
+Keep enforcement minimal (disable remote services if they flip on) to avoid bricking workflows.
+
+Important caveats
+
+iOS doesn’t allow persistent user scripts; if this data came from iOS, focus on OS updates, strong passcode, disable profiles you don’t recognize, and limit “Profile/MDM” enrollment.
+
+Don’t store secrets in the script; log to root-only paths; sign scripts if possible.
+
+A script is not a substitute for EDR/antimalware—use one if feasible.
+
+If you want, I can stub a tiny macOS hardening-monitor.sh that snapshots those paths and alerts on changes, plus the exact launchd install steps.
